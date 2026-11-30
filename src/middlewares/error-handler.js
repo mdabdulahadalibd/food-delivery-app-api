@@ -7,12 +7,14 @@ function errorHandler(err, _req, res, _next) {
     message = Object.values(err.errors).map((error) => error.message).join(', ');
   } else if (err.code === 11000) {
     statusCode = 409;
-    message = 'An account with this email already exists';
+    message = err.keyPattern && err.keyPattern.slug
+      ? 'A restaurant category with this slug already exists'
+      : 'An account with this email already exists';
   } else if (err.name === 'MulterError') {
     statusCode = err.code === 'LIMIT_FILE_SIZE' ? 413 : 400;
     message = err.code === 'LIMIT_FILE_SIZE'
-      ? 'Profile image must be 5 MB or smaller'
-      : 'Invalid profile image upload';
+      ? 'Each image file must be 500 KB or smaller. Choose a smaller image and try again.'
+      : 'Invalid image upload';
   } else if (statusCode === 500) {
     console.error(err);
   }

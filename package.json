@@ -5,7 +5,11 @@
   "main": "src/server.js",
   "scripts": {
     "start": "node src/server.js",
-    "dev": "nodemon src/server.js"
+    "dev": "nodemon src/server.js",
+    "dev:all": "concurrently --kill-others --names api,admin \"npm run dev\" \"npm run admin:dev\"",
+    "admin:install": "npm --prefix admin install",
+    "admin:dev": "npm --prefix admin run dev",
+    "admin:build": "npm --prefix admin run build"
   },
   "keywords": [
     "node",
@@ -15,10 +19,12 @@
   ],
   "license": "ISC",
   "dependencies": {
+    "@imagekit/nodejs": "^7.15.0",
     "bcryptjs": "^3.0.3",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^5.1.0",
+    "express-rate-limit": "^8.7.5",
     "helmet": "^8.1.0",
     "jsonwebtoken": "^9.0.3",
     "mongoose": "^8.19.1",
@@ -27,6 +33,7 @@
     "nodemailer": "^10.6.1"
   },
   "devDependencies": {
+    "concurrently": "^10.0.7",
     "nodemon": "^3.1.10"
   }
 }

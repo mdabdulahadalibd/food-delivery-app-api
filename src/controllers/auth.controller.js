@@ -12,7 +12,10 @@ const {
   hashToken,
   getRefreshTokenExpiry
 } = require('../utils/auth-tokens');
-const { uploadDirectory } = require('../middlewares/profile-image');
+const {
+  uploadProfileImage: uploadHostedProfileImage,
+  deleteProfileImage: deleteHostedProfileImage
+} = require('../services/image-storage');
 
 const OTP_LIFETIME_MS = 10 * 60 * 1000;
 const MAX_OTP_ATTEMPTS = 5;
@@ -52,26 +55,16 @@ function publicUser(user) {
   };
 }
 
-function profileImageUrl(file) {
-  return file ? `/uploads/profiles/${file.filename}` : null;
-}
-
-async function removeUploadedFile(file) {
-  if (!file) return;
-
-  try {
-    await fs.unlink(file.path);
-  } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
+async function removePreviousProfileImage(url, fileId) {
+  if (fileId) {
+    await deleteHostedProfileImage(fileId);
+    return;
   }
-}
-
-async function removePreviousProfileImage(url) {
   if (!url || !url.startsWith('/uploads/profiles/')) return;
 
   const filename = path.basename(url);
   try {
-    await fs.unlink(path.join(uploadDirectory, filename));
+    await fs.unlink(path.join(__dirname, '../../uploads/profiles', filename));
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
   }
@@ -177,21 +170,19 @@ async function register(req, res) {
   const password = body.password;
 
   if (!restaurantName || !email || !password) {
-    await removeUploadedFile(req.file);
     throw httpError(400, 'restaurant_name, email, and password are required');
   }
 
   if (!validateEmail(email)) {
-    await removeUploadedFile(req.file);
     throw httpError(400, 'Enter a valid email address');
   }
 
   if (typeof password !== 'string' || password.length < 8
     || Buffer.byteLength(password, 'utf8') > 72) {
-    await removeUploadedFile(req.file);
     throw httpError(400, 'Password must be at least 8 characters and no more than 72 UTF-8 bytes');
   }
 
+  const hostedImage = req.file ? await uploadHostedProfileImage(req.file) : null;
   const user = new RestaurantUser({
     restaurant_name: restaurantName,
     description: body.description,
@@ -203,14 +194,21 @@ async function register(req, res) {
     is_open: body.is_open,
     email,
     password: await bcrypt.hash(password, 12),
-    profile_image: profileImageUrl(req.file),
+    profile_image: hostedImage ? hostedImage.url : null,
+    profile_image_file_id: hostedImage ? hostedImage.fileId : null,
     role: 'restaurant_user'
   });
 
   try {
     await user.save();
   } catch (error) {
-    await removeUploadedFile(req.file);
+    if (hostedImage) {
+      try {
+        await deleteHostedProfileImage(hostedImage.fileId);
+      } catch (cleanupError) {
+        console.error('Could not clean up profile image after failed registration:', cleanupError.message);
+      }
+    }
     throw error;
   }
 
@@ -421,10 +419,10 @@ async function getCurrentUser(req, res) {
 }
 
 async function updateProfile(req, res) {
-  const user = await RestaurantUser.findById(req.auth.userId);
+  const user = await RestaurantUser.findById(req.auth.userId)
+    .select('+profile_image_file_id');
 
   if (!user) {
-    await removeUploadedFile(req.file);
     throw httpError(404, 'User not found');
   }
 
@@ -447,21 +445,42 @@ async function updateProfile(req, res) {
   }
 
   const previousImage = user.profile_image;
-  if (req.file) user.profile_image = profileImageUrl(req.file);
+  const previousImageFileId = user.profile_image_file_id;
+  const hostedImage = req.file ? await uploadHostedProfileImage(req.file) : null;
+  if (hostedImage) {
+    user.profile_image = hostedImage.url;
+    user.profile_image_file_id = hostedImage.fileId;
+  }
 
   try {
     await user.save();
   } catch (error) {
-    await removeUploadedFile(req.file);
+    if (hostedImage) {
+      try {
+        await deleteHostedProfileImage(hostedImage.fileId);
+      } catch (cleanupError) {
+        console.error('Could not clean up profile image after failed profile update:', cleanupError.message);
+      }
+    }
     throw error;
   }
 
-  if (req.file) await removePreviousProfileImage(previousImage);
+  let cleanupWarning;
+  if (hostedImage) {
+    try {
+      await removePreviousProfileImage(previousImage, previousImageFileId);
+    } catch (error) {
+      cleanupWarning = error.message;
+    }
+  }
 
   res.json({
     success: true,
     message: 'Profile updated successfully',
-    data: { user: publicUser(user) }
+    data: {
+      user: publicUser(user),
+      ...(cleanupWarning ? { warning: cleanupWarning } : {})
+    }
   });
 }
 

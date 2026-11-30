@@ -3,6 +3,7 @@ const authController = require('../controllers/auth.controller');
 const authenticate = require('../middlewares/authenticate');
 const {
   uploadProfileImage,
+  validateExpectedImageField,
   validateImageSignature,
 } = require('../middlewares/profile-image');
 
@@ -11,6 +12,7 @@ const router = express.Router();
 router.post(
   '/register',
   uploadProfileImage,
+  validateExpectedImageField('profileImage'),
   validateImageSignature,
   authController.register,
 );
@@ -25,6 +27,7 @@ router.patch(
   '/profile',
   authenticate,
   uploadProfileImage,
+  validateExpectedImageField('profileImage'),
   validateImageSignature,
   authController.updateProfile,
 );

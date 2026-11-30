@@ -85,6 +85,17 @@ const restaurantUserSchema = new mongoose.Schema({
     type: String,
     default: null
   },
+  profile_image_file_id: {
+    type: String,
+    default: null,
+    select: false
+  },
+  category: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'RestaurantCategory',
+    default: null,
+    index: true
+  },
   sessions: {
     type: [authSessionSchema],
     default: []
